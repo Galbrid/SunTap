@@ -2406,6 +2406,24 @@ fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
             .gap(10.0)
             .child(field_label("Typed commands wait for Enter or Run."))
             .child(toggle_row(
+                "Screen edge glow",
+                "Amber light follows the floating bar, microphone, tasks and spoken replies.",
+                s.cfg_snapshot.edge_glow,
+                "sw-edge-glow",
+                |s: &mut CompanionState| {
+                    s.cfg_snapshot.edge_glow = !s.cfg_snapshot.edge_glow;
+                    s.commit_config(true);
+                    if s.cfg_snapshot.edge_glow { crate::notch::preview_edge_glow(); }
+                    else { crate::notch::wake(); }
+                },
+                k,
+            ))
+            .child(row().w_full().child(Button::new("Preview glow")
+                .variant(ButtonVariant::Neutral)
+                .disabled(!s.cfg_snapshot.edge_glow)
+                .on_press(|_: &mut CompanionState| crate::notch::preview_edge_glow())
+                .build(k).key("preview-edge-glow")))
+            .child(toggle_row(
                 "Show agent cursor",
                 "Show the current action beside the agent pointer.",
                 s.cfg_snapshot.animate_cursor,
@@ -3227,7 +3245,7 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
             state.setup_page = Some(3);
             for p in &mut state.providers {p.installed = false; p.signed_in = None;}
         }
-        "home" => {state.tab=ActiveTab::Home;state.runs.clear();state.live_status=LiveStatus::default();state.voice_ui.listening=false;},
+        "home" | "glow" => {state.tab=ActiveTab::Home;state.runs.clear();state.live_status=LiveStatus::default();state.voice_ui.listening=false;},
         "details" => state.details = true,
         "providers" => { state.tab = ActiveTab::Models; state.settings_page = 3; }
         "add-provider" => {
@@ -3309,6 +3327,7 @@ pub fn render_headless_snap(out_path: &str, tab: ActiveTab, screen: &str) -> any
         }
     }
 
+    if screen == "glow" { return crate::notch::glow::preview(rgba,px_w,px_h,scale,out_path); }
     let fp = rune::FramePixels {
         width: px_w,
         height: px_h,

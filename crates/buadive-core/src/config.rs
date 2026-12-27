@@ -177,6 +177,8 @@ impl Default for HotkeyConfig {
     }
 }
 
+fn default_edge_glow() -> bool { true }
+
 fn default_false() -> bool {
     false
 }
@@ -322,6 +324,8 @@ pub struct AppConfig {
     /// Zero uses the no-progress guard. Positive custom values remain hard turn limits.
     pub max_steps: usize,
     pub animate_cursor: bool,
+    #[serde(default = "default_edge_glow")]
+    pub edge_glow: bool,
     pub cursor_glide_ms: u64,
     pub dom_event_steering: bool,
     pub dom_debounce_ms: u64,
@@ -341,6 +345,7 @@ impl Default for AppConfig {
             reasoning_effort: ReasoningEffort::Low,
             max_steps: 0,
             animate_cursor: true,
+            edge_glow: default_edge_glow(),
             cursor_glide_ms: 180,
             dom_event_steering: true,
             dom_debounce_ms: 85,
@@ -563,4 +568,13 @@ mod tests {
             assert_eq!(ProviderKind::from_id(p.id()), Some(p.clone()));
         }
     }
+}
+
+#[test]
+fn edge_glow_is_enabled_for_existing_profiles_and_can_be_disabled() {
+    let mut data=serde_json::to_value(AppConfig::default()).unwrap();
+    data.as_object_mut().unwrap().remove("edge_glow");
+    assert!(serde_json::from_value::<AppConfig>(data.clone()).unwrap().edge_glow);
+    data["edge_glow"]=serde_json::json!(false);
+    assert!(!serde_json::from_value::<AppConfig>(data).unwrap().edge_glow);
 }

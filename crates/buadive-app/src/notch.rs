@@ -1,4 +1,5 @@
-use anyhow::{anyhow, Result};
+pub(crate) mod glow;
+use anyhow::{Result, anyhow};
 use buadive_agent::AgentHarness;
 use buadive_core::{AppConfig, SteeringHub};
 use buadive_cursor::typography::{advance, draw_text, inter};
@@ -9,31 +10,32 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tiny_skia::{FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapPaint, Transform};
-use windows::core::w;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, RegisterHotKey, TrackMouseEvent, UnregisterHotKey, HOT_KEY_MODIFIERS,
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE, VK_SPACE,
+    GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+    RegisterHotKey, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, UnregisterHotKey, VK_ESCAPE,
+    VK_SPACE,
 };
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetSystemMetrics, IsWindowVisible, KillTimer, LoadCursorW, LoadIconW, PostQuitMessage,
-    RegisterClassW, SetCursor, SetTimer, SetWindowPos, ShowWindow, TranslateMessage,
-    UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW, HTCLIENT, HWND_TOPMOST, IDC_HAND, IDI_APPLICATION,
-    MA_NOACTIVATE, MSG, SM_CXSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SW_SHOWNOACTIVATE, ULW_ALPHA, WM_APP, WM_DESTROY, WM_DISPLAYCHANGE, WM_HOTKEY, WM_LBUTTONDOWN,
+    CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    GetMessageW, GetSystemMetrics, HTCLIENT, HWND_TOPMOST, IDC_HAND, IDI_APPLICATION,
+    IsWindowVisible, KillTimer, LoadCursorW, LoadIconW, MA_NOACTIVATE, MSG, PostQuitMessage,
+    RegisterClassW, SM_CXSCREEN, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SetCursor, SetTimer, SetWindowPos, ShowWindow, TranslateMessage, ULW_ALPHA,
+    UpdateLayeredWindow, WM_APP, WM_DESTROY, WM_DISPLAYCHANGE, WM_HOTKEY, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCHITTEST, WM_RBUTTONUP, WM_SETCURSOR,
     WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_POPUP,
 };
+use windows::core::w;
 
 const HOTKEY_TOGGLE_ID: i32 = 0xBD01;
 const TIMER_ANIM_ID: usize = 1;
@@ -65,6 +67,13 @@ pub fn release_shortcut() {
             );
         }
     }
+}
+
+pub fn preview_edge_glow() {
+    if let Some(st) = state_slot().lock().as_mut() {
+        st.glow_preview_until = Some(Instant::now() + Duration::from_secs(4));
+    }
+    wake();
 }
 
 pub fn wake() {
@@ -111,6 +120,7 @@ struct NotchWindowState {
     wave: [f32; 16],
     timer_running: bool,
     stop_flash_until: Option<Instant>,
+    glow_preview_until: Option<Instant>,
 }
 
 static NOTCH_STATE: OnceLock<Arc<parking_lot::Mutex<Option<NotchWindowState>>>> = OnceLock::new();
@@ -162,6 +172,7 @@ pub fn spawn_dynamic_notch(shared: Arc<NotchShared>) -> Result<()> {
         wave: [0.0; 16],
         timer_running: false,
         stop_flash_until: None,
+        glow_preview_until: Some(Instant::now() + Duration::from_secs(2)),
     });
 
     std::thread::Builder::new()
@@ -270,9 +281,14 @@ fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
     wake();
     render_and_present(hwnd);
 
+    let mut frame = glow::Frame::default();
     let mut msg = MSG::default();
     unsafe {
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            if msg.hwnd == hwnd && msg.message == WM_TIMER && msg.wParam.0 == TIMER_ANIM_ID {
+                tick_notch_animation(hwnd, &mut frame);
+                continue;
+            }
             if msg.hwnd == editor && msg.message == WM_KEYDOWN && matches!(msg.wParam.0, 13 | 27) {
                 finish_typing(hwnd, msg.wParam.0 == 13);
                 continue;
@@ -457,9 +473,7 @@ unsafe extern "system" fn notch_wnd_proc(
             LRESULT(0)
         }
         WM_TIMER => {
-            if wparam.0 == TIMER_ANIM_ID {
-                tick_notch_animation(hwnd);
-            } else if wparam.0 == TIMER_KEEPALIVE_ID {
+            if wparam.0 == TIMER_KEEPALIVE_ID {
                 keep_notch_always_on_top(hwnd, false);
             }
             LRESULT(0)
@@ -527,7 +541,7 @@ fn create_editor(hwnd: HWND) -> Result<(HWND, windows::Win32::Graphics::Gdi::HFO
     // The overlay itself never accepts keyboard focus. Clicking the field or
     // keyboard icon shows this native single-line editor (including paste and IME).
     use windows::Win32::UI::WindowsAndMessaging::{
-        SendMessageW, ES_AUTOHSCROLL, WINDOW_STYLE, WM_SETFONT,
+        ES_AUTOHSCROLL, SendMessageW, WINDOW_STYLE, WM_SETFONT,
     };
     let editor = unsafe {
         CreateWindowExW(
@@ -637,7 +651,7 @@ fn begin_typing(hwnd: HWND) {
 
 fn finish_typing(hwnd: HWND, submit: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, SetForegroundWindow, SW_HIDE,
+        GetForegroundWindow, SW_HIDE, SetForegroundWindow,
     };
     let mut guard = state_slot().lock();
     let Some(st) = guard.as_mut() else { return };
@@ -843,7 +857,7 @@ fn update_card(st: &mut NotchWindowState, live: &buadive_agent::LiveStatus) -> b
     true
 }
 
-fn tick_notch_animation(hwnd: HWND) {
+fn tick_notch_animation(hwnd: HWND, frame: &mut glow::Frame) {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     // Query the native editor without holding the state lock across Win32 messages.
     let focused = state_slot()
@@ -856,7 +870,7 @@ fn tick_notch_animation(hwnd: HWND) {
         return;
     }
     let has_text = focused.is_some_and(has_draft);
-    {
+    let (keep_animating, scale, strength, energy) = {
         let mut guard = state_slot().lock();
         let Some(st) = guard.as_mut() else { return };
         let dt = st.last_tick.elapsed().as_secs_f32().min(0.05);
@@ -903,8 +917,35 @@ fn tick_notch_animation(hwnd: HWND) {
         if base_settled {
             st.anim_progress = target;
             st.velocity = 0.;
-            ensure_timer(hwnd, st, visible || st.typing || listening || st.busy);
         }
+        let preview = st
+            .glow_preview_until
+            .is_some_and(|end| end > Instant::now());
+        let energy = st.wave.iter().copied().fold(0_f32, f32::max).clamp(0., 1.);
+        let strength = if !shared.config.read().edge_glow {
+            0.
+        } else if preview || speaking {
+            1.
+        } else if listening {
+            0.74 + 0.26 * energy
+        } else if live.running {
+            0.86
+        } else if st.typing {
+            0.60
+        } else {
+            0.
+        };
+        (
+            !base_settled || visible || st.typing || listening || st.busy,
+            st.scale,
+            strength,
+            energy,
+        )
+    };
+    // Never hold the live task or input locks during window drawing.
+    let glowing = frame.update(hwnd, scale, strength, energy);
+    if let Some(st) = state_slot().lock().as_mut() {
+        ensure_timer(hwnd, st, keep_animating || glowing);
     }
     render_and_present(hwnd);
 }
@@ -1237,6 +1278,17 @@ fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia::Pat
 }
 
 fn present_layered(hwnd: HWND, screen_x: i32, screen_y: i32, pixmap: &Pixmap, alpha: u8) {
+    present_behind(hwnd, HWND_TOPMOST, screen_x, screen_y, pixmap, alpha);
+}
+
+fn present_behind(
+    hwnd: HWND,
+    after: HWND,
+    screen_x: i32,
+    screen_y: i32,
+    pixmap: &Pixmap,
+    alpha: u8,
+) {
     let w = pixmap.width() as i32;
     let h = pixmap.height() as i32;
     unsafe {
@@ -1296,7 +1348,7 @@ fn present_layered(hwnd: HWND, screen_x: i32, screen_y: i32, pixmap: &Pixmap, al
         );
         let _ = SetWindowPos(
             hwnd,
-            HWND_TOPMOST,
+            after,
             0,
             0,
             0,
@@ -1335,7 +1387,7 @@ fn parse_hotkey(spec: &str) -> Result<(HOT_KEY_MODIFIERS, u32)> {
                     _ => {
                         return Err(anyhow!(
                             "Use Ctrl, Shift or Alt with Space, a letter, number or function key"
-                        ))
+                        ));
                     }
                 });
                 continue;

@@ -4,6 +4,8 @@ SunTap Beta is a Windows x64 desktop assistant. Give it a task by voice or text,
 
 This Windows version is based on [BUA Dive by Ali Sharjeel](https://github.com/AliSharjeell/BUADive/tree/0d326406791dd83184c20e9ee8b09ca68a640bee). The [upstream README](https://github.com/AliSharjeell/BUADive/blob/0d326406791dd83184c20e9ee8b09ca68a640bee/README.md) documents the original architecture and benchmarks. The workspace declares MIT and retains its original author. The SunTap mark comes from the existing SunTap project. Inter font terms are in [assets/fonts/Inter-LICENSE.txt](assets/fonts/Inter-LICENSE.txt).
 
+![SunTap Beta with amber screen edge glow](assets/edge-glow.png)
+
 ## Start here
 
 1. Run `SunTap-Beta-Setup.exe` to install it for your Windows account, or run `suntapbeta.exe` directly. The installer and the portable app use the same executable under different filenames.
@@ -18,6 +20,8 @@ Speech recognition runs locally. Planning can send text, screen context and scre
 Home shows the date and greets you by your preferred name. A quick start fills in the command field. Typed and pasted text stays in the field until you press **Enter** or click **Run**, even during a running task. Activity shows the latest task, with the most recent steps first. Open Details to inspect technical events or copy an individual step.
 
 ## Using the floating bar
+
+On the primary display, a smoky amber glow appears briefly at startup and while you type in the floating bar, use the microphone, run a task or hear a reply. The light follows your voice level and fades away when idle. You can still click through every edge. Go to **Settings → Controls → Screen edge glow** to turn it off, or use **Preview glow** for a four-second preview without starting the microphone.
 
 - Click the SunTap logo to bring the main window back, including when minimized.
 - Click the short text field. It expands on the first character or paste. **Enter** sends the task and collapses the field. **Esc** closes the editor and keeps the draft.
@@ -61,6 +65,7 @@ cargo build --locked --bin suntapbeta
 cargo test --locked --workspace
 .\target\debug\suntapbeta.exe --version
 .\target\debug\suntapbeta.exe snap --tab welcome --out target\welcome.png
+.\target\debug\suntapbeta.exe snap --tab glow --out target\glow.png
 .\target\debug\suntapbeta.exe test-stt
 .\scripts\package.ps1
 ```
@@ -74,6 +79,7 @@ The library names retain the upstream `buadive-*` prefix so later source compari
 | Area | Starting point |
 | --- | --- |
 | Welcome screen, settings and timeline | [companion.rs](crates/buadive-app/src/companion.rs) |
+| Screen edge lighting | [glow.rs](crates/buadive-app/src/notch/glow.rs) |
 | Notch, tray, global shortcut | [notch.rs](crates/buadive-app/src/notch.rs) |
 | Spoken replies | [feedback.rs](crates/buadive-app/src/feedback.rs) |
 | Speech recognition and partial commands | [voice](crates/buadive-voice/src) |
