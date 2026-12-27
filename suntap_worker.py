@@ -1,4 +1,4 @@
-"""SunTap's console-free bridge to the installed Freefall engine."""
+"""SunTap's console-free bridge to the installed SunTap engine."""
 import asyncio
 import base64
 import ctypes
@@ -6,8 +6,8 @@ import os
 import sys
 import threading
 
-from freefall import cli, safety
-from freefall.safety.gate import describe_command
+from suntap import cli, safety
+from suntap.safety.gate import describe_command
 
 
 async def approve(command, verdict):

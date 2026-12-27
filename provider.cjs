@@ -20,9 +20,9 @@ function environment(config){
   const {vendor,key,port}=validate(config)
   const env={...process.env}
   for(const name of Object.keys(env)){
-    if(/^FREEFALL_|_API_KEY$|^GOOGLE_CLIENT_SECRET$/i.test(name))delete env[name]
+    if(/^SUNTAP_|_API_KEY$|^GOOGLE_CLIENT_SECRET$/i.test(name))delete env[name]
   }
-  if(vendor==='ollama')env.FREEFALL_OLLAMA_BASE_URL='http://127.0.0.1:'+port+'/v1'
+  if(vendor==='ollama')env.SUNTAP_OLLAMA_BASE_URL='http://127.0.0.1:'+port+'/v1'
   else env[keys[vendor]]=key
   return env
 }

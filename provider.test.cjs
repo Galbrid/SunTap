@@ -25,7 +25,7 @@ test('each provider receives only its own key',()=>{
 test('Ollama forces loopback and discards cloud secrets',()=>{
   const local={vendor:'ollama',model:'gemma3:4b',port:11434,key:'unused'}
   assert.equal(validate(local).key,'')
-  assert.equal(environment(local).FREEFALL_OLLAMA_BASE_URL,'http://127.0.0.1:11434/v1')
+  assert.equal(environment(local).SUNTAP_OLLAMA_BASE_URL,'http://127.0.0.1:11434/v1')
   assert.throws(()=>validate({...local,port:65536}))
 })
 

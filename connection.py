@@ -6,7 +6,7 @@ import re
 import secrets
 import sys
 
-from freefall.providers import Frame, Message, get_provider
+from suntap.providers import Frame, Message, get_provider
 
 
 async def complete(model, prompt, probe=False):

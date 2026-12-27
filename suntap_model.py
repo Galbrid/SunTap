@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from freefall.telemetry import SessionClock, Telemetry
+from suntap.telemetry import SessionClock, Telemetry
 
 
 def wants_cup(task):

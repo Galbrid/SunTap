@@ -1,6 +1,6 @@
 # SunTap for Windows
 
-This folder stands alone. Copy the entire folder to a writable location before installing. The React/Electron app uses the MIT-licensed Freefall Python engine in src/freefall. Keep LICENSE with the project. No parent checkout, parent .env or separate Freefall installation is needed.
+This folder stands alone. Copy the entire folder to a writable location before installing. The React/Electron app uses the MIT-licensed Python engine in src/suntap. Keep LICENSE with the project. No parent checkout, parent .env or separate engine installation is needed.
 
 ## First launch
 
