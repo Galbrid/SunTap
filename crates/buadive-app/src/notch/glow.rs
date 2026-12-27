@@ -257,7 +257,7 @@ pub(crate) fn preview(rgba: Vec<u8>, w: u32, h: u32, scale: f32, path: &str) -> 
         paint(&mut img, edge, 3.1, 0.5);
         paint_layer(&img, x, y);
     }
-    if let Some(bar) = super::paint_bar(0., scale, &[0.; 16], false, false, false, false) {
+    if let Some(bar) = super::paint_bar(0., scale, &[0.; 16], true, false, false, false, 0.) {
         paint_layer(&bar, (w - bar.width()) / 2, (7. * scale) as u32);
     }
     scene.save_png(path)?;

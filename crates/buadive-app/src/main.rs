@@ -190,6 +190,7 @@ fn main() -> Result<()> {
 }
 
 fn run_gui(rt: tokio::runtime::Runtime) -> Result<()> {
+    if notch::open_existing() { return Ok(()); }
     let mut initial = AppConfig::load();
     if let Some(dir) = install::existing_runtime() {
         install::configure(&mut initial.voice, &dir);
@@ -280,7 +281,7 @@ fn run_gui(rt: tokio::runtime::Runtime) -> Result<()> {
             if new_session_bg.swap(false, std::sync::atomic::Ordering::SeqCst) {
                 active_session = None;
             }
-            notch::wake();
+            notch::task_started();
             let config = settings.read().clone();
             let prior = active_session.as_ref().filter(|run| {
                 let prev = &run.latest_input;

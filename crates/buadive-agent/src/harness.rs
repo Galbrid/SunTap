@@ -172,6 +172,7 @@ impl AgentHarness {
             let mut status = self.live_status.write();
             anyhow::ensure!(!status.running, "Another task is already active");
             self.hub.reset_for_run();
+            self.hub.set_task_active(true);
             status.running = true;
             status.activity = Activity::Reading;
             status.output_text.clear();
@@ -182,12 +183,14 @@ impl AgentHarness {
         // RAII guard guarantees `live_status.running` ALWAYS resets to `false` on ANY early return,
         // error, cancel, or unwind — the Notch Stop button and runner can NEVER get stuck!
         struct RunActiveGuard {
+            hub: SteeringHub,
             live_status: Arc<RwLock<LiveStatus>>,
             dom_watch_flag: Option<Arc<std::sync::atomic::AtomicBool>>,
         }
         impl Drop for RunActiveGuard {
             fn drop(&mut self) {
                 let mut st = self.live_status.write();
+                self.hub.set_task_active(false);
                 st.running = false;
                 st.activity = Activity::Idle;
                 if let Some(ref flag) = self.dom_watch_flag {
@@ -196,6 +199,7 @@ impl AgentHarness {
             }
         }
         let _run_guard = RunActiveGuard {
+            hub: self.hub.clone(),
             live_status: Arc::clone(&self.live_status),
             dom_watch_flag: self.dom_watch_flag.clone(),
         };

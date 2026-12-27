@@ -135,6 +135,7 @@ impl SteerEvent {
 pub struct SteeringHub {
     tx: broadcast::Sender<SteerEvent>,
     local: Option<tokio::sync::mpsc::UnboundedSender<crate::preferences::Edit>>,
+    task_active: Arc<AtomicBool>,
     cancel_flag: Arc<AtomicBool>,
     cancel_epoch: Arc<AtomicU64>,
     cancel_notify: Arc<Notify>,
@@ -153,6 +154,7 @@ impl SteeringHub {
         Self {
             tx,
             local: None,
+            task_active: Arc::new(AtomicBool::new(false)),
             cancel_flag: Arc::new(AtomicBool::new(false)),
             cancel_epoch: Arc::new(AtomicU64::new(0)),
             cancel_notify: Arc::new(Notify::new()),
@@ -185,6 +187,14 @@ impl SteeringHub {
             }
         }
         let _ = self.tx.send(event);
+    }
+
+    pub fn task_active(&self) -> bool {
+        self.task_active.load(Ordering::Acquire)
+    }
+
+    pub fn set_task_active(&self, active: bool) {
+        self.task_active.store(active, Ordering::Release);
     }
 
     pub fn reset_for_run(&self) {

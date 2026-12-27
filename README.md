@@ -21,11 +21,12 @@ Home shows the date and greets you by your preferred name. A quick start fills i
 
 ## Using the floating bar
 
-On the primary display, a smoky amber glow appears briefly at startup and while you type in the floating bar, use the microphone, run a task or hear a reply. The light follows your voice level and fades away when idle. You can still click through every edge. Go to **Settings → Controls → Screen edge glow** to turn it off, or use **Preview glow** for a four-second preview without starting the microphone.
+A smoky amber glow lights the primary screen when a task starts and fades as it finishes. Typing, listening and playing a reply leave the edges clear. You can still click through every edge. Go to **Settings → Controls → Screen edge glow** to turn it off, or use **Preview glow** for a four-second preview without starting the microphone.
 
-- Click the SunTap logo to bring the main window back, including when minimized.
+- **Ctrl+Alt+Space** hides or shows the floating bar. Hiding it mutes the microphone and preserves your draft. Your current task continues. Showing the bar leaves the microphone off.
+- Close the dashboard to keep the bar at the top of the screen. Reopen the dashboard with the SunTap logo or by right-clicking the tray icon. **Settings → Controls → Quit SunTap** exits completely and releases the shortcuts.
 - Click the short text field. It expands on the first character or paste. **Enter** sends the task and collapses the field. **Esc** closes the editor and keeps the draft.
-- Click the microphone on the right to listen. The field becomes a live waveform. Click the keyboard icon to stop listening and resume typing.
+- Click the microphone on the right to listen. A warm ribbon moves gently while waiting, then responds to 16 frequency bands as you speak. Click the keyboard icon to stop listening and resume typing.
 - The square stops the task, mutes the mic and dismisses the reply. The temporary cards near the lower right let clicks pass through. Check Activity for the current task's full details.
 
 ## Profile and preferences
@@ -36,9 +37,10 @@ Each new desktop command starts a fresh task. Ongoing tasks still accept correct
 
 - Say “Remember that I prefer jazz” or “Forget that I prefer jazz”. Up to six preferences of 120 characters each can be included in model requests. You can also remove them in Memory.
 - Use Memory to add a preference directly or say “I prefer shorter replies” or “From now on, use metric units”. A one-time action does not create a background routine.
-- Under **Settings → Voice → Spoken replies**, choose whether to hear the published answer. Kokoro runs locally and stays silent during planning. Replies can include personal information, so turn this off when others can hear your speakers. SunTap skips code blocks and some likely secrets. Microphone recognition pauses during playback. Press Esc to interrupt speech.
+- Under **Settings → Voice → Spoken replies**, choose whether to hear the published answer. Kokoro runs locally and stays silent during planning. Replies can include personal information, so turn this off when others can hear your speakers. SunTap skips code blocks and some likely secrets. The model can choose a short reaction that fits the answer.
+- In voice mode, speak over a reply to interrupt the audio. SunTap compares the mic with its own local playback and waits for several frames of speech. During an interruption or an active task, a complete spoken instruction or an explicit stop can change the task. Background conversation can still be mistaken for a command, and loud speakers may mask your voice. Use headphones for the clearest results. Press **Esc** to stop both speech and the current task.
 
-## What is separate## What is separate
+## What is separate
 
 | Item | Location |
 | --- | --- |

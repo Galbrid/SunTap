@@ -95,9 +95,46 @@ pub fn sample(path: &std::path::Path, text: &str) -> Result<()> {
     Ok(())
 }
 
+enum Response {
+    Ready(usize, Vec<u8>),
+    Played,
+}
+
+fn response(input: &mut impl BufRead) -> Option<Response> {
+    let mut line = String::new();
+    input.by_ref().take(64).read_line(&mut line).ok()?;
+    if !line.ends_with('\n') {
+        return None;
+    }
+    let mut header = line.split_whitespace();
+    match header.next()? {
+        "ok" => Some(Response::Played),
+        "ready" => {
+            let rate = header.next()?.parse::<usize>().ok()?;
+            let size = header.next()?.parse::<usize>().ok()?;
+            if !(8000..=48000).contains(&rate) || size == 0 || size > 30 * rate || size % 2 != 0 {
+                return None;
+            }
+            let mut bytes = vec![0; size];
+            input.read_exact(&mut bytes).ok()?;
+            Some(Response::Ready(rate, bytes))
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn audio_protocol_handles_binary_and_truncated_samples() {
+    let mut input = &b"ready 24000 4\n\r\n\0\xffok\n"[..];
+    assert!(matches!(response(&mut input), Some(Response::Ready(24000, b)) if b.len()==4));
+    assert!(matches!(response(&mut input), Some(Response::Played)));
+    assert!(response(&mut &b"ready 24000 99999999\n"[..]).is_none());
+    assert!(response(&mut &b"ready 24000 4\nxx"[..]).is_none());
+}
+
 struct Worker {
     child: Child,
-    responses: mpsc::Receiver<String>,
+    responses: mpsc::Receiver<Response>,
 }
 
 impl Worker {
@@ -110,7 +147,8 @@ impl Worker {
         let stream = child.stdout.take().unwrap();
         let (tx, responses) = mpsc::channel();
         thread::spawn(move || {
-            for line in BufReader::new(stream).lines().map_while(Result::ok) {
+            let mut reader = BufReader::new(stream);
+            while let Some(line) = response(&mut reader) {
                 if tx.send(line).is_err() {
                     break;
                 }
@@ -124,28 +162,29 @@ impl Worker {
         input.flush()?;
         Ok(())
     }
-    fn wait(&self, expected: &str, valid: &impl Fn() -> bool) -> Result<()> {
+    fn wait(&self, valid: &impl Fn() -> bool) -> Result<Response> {
         let start = Instant::now();
         loop {
             ensure!(
                 valid() && start.elapsed() < Duration::from_secs(20),
                 "Speech interrupted"
             );
-            match self.responses.recv_timeout(Duration::from_millis(40)) {
-                Ok(msg) if msg == expected => return Ok(()),
+            match self.responses.recv_timeout(Duration::from_millis(20)) {
+                Ok(msg) => return Ok(msg),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 _ => anyhow::bail!("Voice worker unavailable"),
             }
         }
     }
     fn speak(&mut self, chunks: &[String], valid: impl Fn() -> bool) -> Result<()> {
-        // Let someone already talking keep the microphone. Hold the lease across
-        // sentence boundaries to prevent recognition of the assistant's own voice.
         let mut lease = None;
         for text in chunks {
-            ensure!(valid(), "Reply superseded");
+            let available = || valid() && (lease.is_none() || duplex::speaking());
+            ensure!(available(), "Reply superseded");
             self.send(text)?;
-            self.wait("ready", &valid)?;
+            let Response::Ready(rate, pcm) = self.wait(&available)? else {
+                anyhow::bail!("Expected a speech reference")
+            };
             if lease.is_none() {
                 lease = duplex::playback();
                 if lease.is_none() {
@@ -153,9 +192,16 @@ impl Worker {
                 }
                 crate::notch::wake();
             }
-            ensure!(valid(), "Reply superseded");
+            duplex::set_reference(rate, &pcm);
+            ensure!(valid() && duplex::speaking(), "Reply interrupted");
             self.send("play")?;
-            self.wait("ok", &valid)?;
+            ensure!(
+                matches!(
+                    self.wait(&|| valid() && duplex::speaking())?,
+                    Response::Played
+                ),
+                "Expected playback completion"
+            );
         }
         thread::sleep(Duration::from_millis(150));
         Ok(())
@@ -290,7 +336,7 @@ fn run(agent: &AgentHarness, dir: &std::path::Path) {
             if let Err(e) = w.speak(&chunks, valid) {
                 // Dropping the process interrupts synchronous playback and resets the pipe.
                 worker = None;
-                if valid() {
+                if valid() && !e.to_string().contains("interrupt") {
                     tracing::warn!("Local speech unavailable: {e}");
                 }
             }

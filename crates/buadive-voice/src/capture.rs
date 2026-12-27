@@ -439,6 +439,8 @@ fn run_continuous_listening(
     let mut gain = crate::DetectorGain::default();
     let mut recording = None;
     let mut was_speaking = false;
+    let mut overlap = crate::duplex::Overlap::default();
+    let mut wait_for_final = false;
 
     while listening_flag.load(Ordering::SeqCst) {
         let mut switch_now = false;
@@ -471,33 +473,44 @@ fn run_continuous_listening(
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
 
-        if crate::duplex::speaking() {
-            if !was_speaking {
-                acc.clear();
-                pre_speech.clear();
-                vad.reset();
-                ui.write().waveform.fill(0.);
-                was_speaking = true;
-            }
-            continue;
-        }
-        was_speaking = false;
         acc.extend_from_slice(&chunk);
         while acc.len() >= 512 {
             let frame: Vec<f32> = acc.drain(..512).collect();
-            let (voiced, rms, _prob, ended) = vad.process(&gain.frame(&frame));
-
+            let playback = crate::duplex::speaking();
+            if playback && !was_speaking {
+                pre_speech.clear();
+                vad.reset();
+                overlap = Default::default();
+            }
+            let tail = was_speaking && !playback;
+            was_speaking = playback;
+            let scaled = gain.frame(&frame);
+            let (voiced, rms, _prob, ended) = vad.process(&scaled);
+            let echo = playback && voiced && overlap.is_echo(&frame);
+            let levels = if voiced && !echo { crate::spectrum::bands(&scaled) } else { [0.;16] };
             {
                 let mut st = ui.write();
                 st.rms_level = rms;
-                st.waveform.rotate_left(1);
-                st.waveform[15] = (rms * 32.0).clamp(0.06, 1.0);
+                st.waveform = levels;
             }
 
+            if playback {
+                if echo {
+                    pre_speech.clear();
+                }
+                if !overlap.confirmed(voiced && !echo) {
+                    if !echo {
+                        if pre_speech.len() >= 8 { pre_speech.pop_front(); }
+                        pre_speech.push_back(frame);
+                    }
+                    continue;
+                }
+            }
             if !stream_active {
                 if voiced {
-                    recording = crate::duplex::capture();
+                    recording = if playback { overlap.interrupt() } else { crate::duplex::capture() };
                     if recording.is_none() { continue; }
+                    wait_for_final = playback || tail || hub.task_active();
                     stt.begin_stream()?;
                     stream_active = true;
                     utterance = crate::steerer::next_session();
@@ -539,13 +552,9 @@ fn run_continuous_listening(
                     last_partial = trimmed.to_string();
                     ui.write().partial_transcript = last_partial.clone();
 
-                    // Instant voice abort command while an agent task is running
-                    if is_cancel_command(&last_partial) {
-                        tracing::info!("Voice cancel keyword detected: {:?}", last_partial);
-                        hub.request_cancel();
-                    } else if speech_epoch != hub.cancel_epoch() {
-                        // Discard the rest of an utterance interrupted by Stop.
-                    } else {
+                    // A partial "stop" may become "stop scrolling". Only a final
+                    // instruction can redirect or stop an existing task.
+                    if !wait_for_final && speech_epoch == hub.cancel_epoch() && !is_cancel_command(&last_partial) {
                         while let SteerDecision::EmitPartial {
                             full,
                             delta,
@@ -585,9 +594,13 @@ fn run_continuous_listening(
                         st.last_heard = chosen.clone();
                         st.partial_transcript.clear();
                     }
-                    if is_cancel_command(&chosen) {
+                    if speech_epoch != hub.cancel_epoch() {
+                        // The user already stopped this utterance.
+                    } else if is_cancel_command(&chosen) {
                         hub.request_cancel();
-                    } else if speech_epoch != hub.cancel_epoch() || same_transcript(&chosen, &sent_partial) {
+                    } else if wait_for_final && !directed_speech(&chosen) {
+                        // Chatter may silence narration, but must not replace a goal.
+                    } else if same_transcript(&chosen, &sent_partial) {
                         // Stop must also suppress a late confirmation after cancellation.
                     } else if let SteerDecision::Finalize {
                         full, word_count, ..
@@ -615,6 +628,41 @@ fn run_continuous_listening(
 
     drop(stream);
     Ok(exit_reason)
+}
+
+// During another turn accept explicit commands, questions and corrections.
+// This gate runs locally, before a transcript can reach the agent or memory.
+fn directed_speech(text: &str) -> bool {
+    let clean = text.to_lowercase();
+    let mut words = clean.split(|c:char| !c.is_alphanumeric()).filter(|s| !s.is_empty())
+        .skip_while(|s| matches!(*s,"hey"|"suntap"|"ok"|"okay"|"please"|"now"|"yeah"|"actually"|"then"|"and"|"also"|"uh"|"um"|"instead"));
+    let Some(first) = words.next() else {return false};
+    let next = words.next();
+    match first {
+        "pause"|"resume"|"continue"|"undo"|"redo"|"repeat"|"mute"|"unmute"|"skip"|"next"|"cancel"|"stop"|"abort" => true,
+        "can"|"could"|"would"|"will" => next == Some("you") && words.next().is_some(),
+        "i" => matches!(next,Some("want"|"need"|"meant"|"prefer")),
+        "what"|"why"|"when"|"where"|"who"|"how"|"which"|"is"|"are"|"did"|"do"|
+        "open"|"launch"|"run"|"start"|"close"|"exit"|"go"|"switch"|"return"|"show"|"search"|"look"|
+        "find"|"play"|"watch"|"listen"|"draw"|"write"|"type"|"click"|"press"|"scroll"|"select"|
+        "read"|"summarize"|"summarise"|"explain"|"tell"|"say"|"change"|"set"|"make"|"create"|"edit"|
+        "add"|"replace"|"remove"|"delete"|"save"|"copy"|"paste"|"send"|"move"|"use"|"bring"|"take"|
+        "check"|"help"|"remember"|"forget"|"scratch"|"drop"|"highlight"|"translate"|"turn"|"finish"|
+        "compare"|"build"|"fix"|"download"|"install"|"give"|"put"|"get"|"schedule"|"call"|"keep" => next.is_some(),
+        _ => false,
+    }
+}
+
+#[test]
+fn overlap_requires_a_complete_instruction() {
+    for s in ["Oh yeah", "That's interesting.", "I'm talking to my friend", "Can you", "Thanks!", "The file is open."] {
+        assert!(!directed_speech(s), "{s}");
+    }
+    for s in ["Hey SunTap, open Paint", "Could you search for jazz?", "Make it red", "What time is it?", "Continue"] {
+        assert!(directed_speech(s), "{s}");
+    }
+    assert!(!is_cancel_command("Stop scrolling"));
+    assert!(is_cancel_command("Stop!"));
 }
 
 fn is_cancel_command(text: &str) -> bool {

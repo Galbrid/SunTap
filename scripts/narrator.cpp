@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fcntl.h>
+#include <io.h>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -12,7 +14,8 @@
 #include "sherpa-onnx/c-api/c-api.h"
 
 static std::vector<char> render(const SherpaOnnxOfflineTts* voice, const std::string& text) {
-    const auto* audio = SherpaOnnxOfflineTtsGenerate(voice, text.c_str(), 0, 1.05f);
+    const float pace = !text.empty() && text.back() == '!' ? 1.08f : !text.empty() && text.back() == '?' ? 1.0f : 1.04f;
+    const auto* audio = SherpaOnnxOfflineTtsGenerate(voice, text.c_str(), 0, pace);
     if (!audio) return {};
     std::vector<char> wav;
     if (audio->n > 0 && audio->n <= audio->sample_rate*15) {
@@ -50,12 +53,18 @@ int main(int argc,char** argv) {
         std::fwrite(wav.data(),1,wav.size(),out);
         std::fclose(out);
     } else {
+        if (_setmode(_fileno(stdout), _O_BINARY) == -1) return 3;
         std::string line;
         while(std::getline(std::cin,line)){
             // Reply text can be personal. Keep just the current audio buffer.
             auto wav=render(voice,line);
             if(wav.empty())break;
-            std::cout<<"ready"<<std::endl;
+            // Send a bounded mono PCM reference before playback for local echo detection.
+            unsigned rate;
+            std::memcpy(&rate, wav.data()+24, 4);
+            std::cout << "ready " << rate << " " << wav.size()-44 << "\n";
+            std::cout.write(wav.data()+44, wav.size()-44).flush();
+            if(!std::cout) break;
             std::string request;
             if(!std::getline(std::cin,request))break;
             if(request!="play")continue;

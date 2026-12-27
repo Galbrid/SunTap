@@ -729,6 +729,7 @@ impl CompanionState {
             return;
         }
         if let Some(ref deps) = self.deps {
+            crate::notch::show_bar();
             deps.voice.toggle_listening();
             crate::notch::wake();
             self.voice_ui = deps.voice.ui_state();
@@ -1085,7 +1086,7 @@ fn build_custom_titlebar(s: &CompanionState) -> El {
                 .on_press(|_: &mut CompanionState, tx: &mut Tx| tx.toggle_maximized()),
         )
         .child(
-            win_btn("win-close", &ICON_WIN_CLOSE, Color::srgb(0xB91C1C), "Close")
+            win_btn("win-close", &ICON_WIN_CLOSE, Color::srgb(0xB91C1C), "Close to floating bar")
                 .on_press(|_: &mut CompanionState, tx: &mut Tx| tx.close_window()),
         )
 }
@@ -2387,6 +2388,7 @@ fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
                     s.cfg_snapshot.voice.always_listening = !s.cfg_snapshot.voice.always_listening;
                     if s.cfg_snapshot.voice.always_listening {
                         if let Some(ref deps) = s.deps {
+                            crate::notch::show_bar();
                             deps.voice.start_listening();
                         }
                     } else if let Some(ref deps) = s.deps {
@@ -2404,10 +2406,19 @@ fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
         col()
             .w_full()
             .gap(10.0)
-            .child(field_label("Typed commands wait for Enter or Run."))
+            .child(field_label(if s.deps.is_some() && !crate::notch::bar_registered() {
+                "Ctrl+Alt+Space is unavailable. Close the dashboard to bring back the bar."
+            } else {
+                "Ctrl+Alt+Space shows or hides the floating bar. Hiding it mutes the mic."
+            }))
+            .child(row().w_full().items_center().justify_between()
+                .child(field_label("Closing the dashboard keeps SunTap running."))
+                .child(Button::new("Quit SunTap").variant(ButtonVariant::Neutral)
+                    .on_press(|_: &mut CompanionState, tx: &mut Tx| tx.quit())
+                    .build(k).key("quit-suntap")))
             .child(toggle_row(
                 "Screen edge glow",
-                "Amber light follows the floating bar, microphone, tasks and spoken replies.",
+                "Amber light appears when a task starts and fades when it ends.",
                 s.cfg_snapshot.edge_glow,
                 "sw-edge-glow",
                 |s: &mut CompanionState| {
@@ -2533,7 +2544,7 @@ fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
         .child(match s.settings_page {
             1 => col().w_full().gap(16.).child(voice_card)
                 .child(section_card("Spoken replies",toggle_row("Kokoro · Local voice",
-                    "Hear SunTap’s answer when it’s ready. Listening pauses during playback.",
+                    "Speak over an answer in voice mode to interrupt playback. Headphones help prevent echo.",
                     if s.deps.is_none(){true}else{buadive_core::preferences::profile().read().speak},"narrate",
                     |s| {
                         use buadive_core::preferences::{profile,update,Edit};
@@ -3111,6 +3122,8 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
     };
 
     let app = App::new(spec)
+        .keep_running()
+        .on_close(|_, _| crate::notch::show_bar())
         .color_scheme(ColorScheme::Light)
         .titlebar(Titlebar::new(34.0).controls(false))
         .on_key_capture(handle_key_capture);

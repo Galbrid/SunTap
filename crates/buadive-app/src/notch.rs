@@ -37,6 +37,67 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+const HOTKEY_BAR_ID: i32 = 0x3D04;
+const SHOW_BAR: u32 = WM_APP + 21;
+const OPEN_APP: u32 = WM_APP + 22;
+static BAR_REGISTERED: AtomicBool = AtomicBool::new(false);
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+
+pub fn bar_registered() -> bool {
+    BAR_REGISTERED.load(Ordering::Acquire)
+}
+
+pub fn open_existing() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
+    unsafe {
+        FindWindowW(
+            w!("SunTapBetaDynamicNotchClass"),
+            w!("SunTap Beta floating bar"),
+        )
+        .is_ok_and(|hwnd| PostMessageW(hwnd, OPEN_APP, WPARAM(0), LPARAM(0)).is_ok())
+    }
+}
+
+pub fn show_bar() {
+    let raw = NOTCH_HWND.load(Ordering::Acquire);
+    if raw != 0 {
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                HWND(raw as *mut _),
+                SHOW_BAR,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        }
+    }
+}
+
+// All visibility changes run on the overlay thread. Never restore a hidden mic.
+fn set_hidden(hwnd: HWND, hidden: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    HIDDEN.store(hidden, Ordering::Release);
+    if hidden {
+        finish_typing(hwnd, false);
+        let card = {
+            let mut slot = state_slot().lock();
+            let Some(st) = slot.as_mut() else { return };
+            if st.shared.voice.is_listening() {
+                st.shared.voice.stop_listening();
+            }
+            st.last_frame = None;
+            st.card = None;
+            HWND(st.card_hwnd as *mut _)
+        };
+        unsafe {
+            let _ = ShowWindow(card, SW_HIDE);
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+    } else {
+        keep_notch_always_on_top(hwnd, true);
+    }
+    wake();
+}
+
 const HOTKEY_TOGGLE_ID: i32 = 0xBD01;
 const TIMER_ANIM_ID: usize = 1;
 const TIMER_KEEPALIVE_ID: usize = 2;
@@ -67,6 +128,16 @@ pub fn release_shortcut() {
             );
         }
     }
+}
+
+pub fn task_started() {
+    // Keep even sub-frame tasks visible for one short pulse.
+    if let Some(st) = state_slot().lock().as_mut() {
+        if st.shared.config.read().edge_glow {
+            st.glow_preview_until = Some(Instant::now() + Duration::from_millis(420));
+        }
+    }
+    wake();
 }
 
 pub fn preview_edge_glow() {
@@ -102,7 +173,7 @@ struct NotchWindowState {
     shared: Arc<NotchShared>,
     busy: bool,
     anim_progress: f32,
-    last_frame: Option<(u32, u32, bool, bool, bool, bool, [u8; 16])>,
+    last_frame: Option<(u32, u32, bool, bool, bool, bool, u32)>,
     card_hwnd: isize,
     editor: isize,
     typing: bool,
@@ -172,7 +243,7 @@ pub fn spawn_dynamic_notch(shared: Arc<NotchShared>) -> Result<()> {
         wave: [0.0; 16],
         timer_running: false,
         stop_flash_until: None,
-        glow_preview_until: Some(Instant::now() + Duration::from_secs(2)),
+        glow_preview_until: None,
     });
 
     std::thread::Builder::new()
@@ -204,7 +275,7 @@ fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class_name,
-            w!("SunTapBeta Dynamic Notch"),
+            w!("SunTap Beta floating bar"),
             WS_POPUP,
             init_x,
             0,
@@ -219,8 +290,19 @@ fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
             return Err(anyhow!("CreateWindowExW for Dynamic Notch returned null"));
         }
 
+        let registered = RegisterHotKey(
+            hwnd,
+            HOTKEY_BAR_ID,
+            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+            VK_SPACE.0 as u32,
+        )
+        .is_ok();
+        BAR_REGISTERED.store(registered, Ordering::Release);
+        if !registered {
+            tracing::warn!("Ctrl+Alt+Space unavailable for the floating bar");
+        }
         let hotkey_str = shared.config.read().hotkeys.toggle_notch.clone();
-        if let Ok((mods, vk)) = parse_hotkey(&hotkey_str) {
+        if let Ok((mods, vk)) = mic_hotkey(&hotkey_str) {
             if RegisterHotKey(hwnd, HOTKEY_TOGGLE_ID, mods | MOD_NOREPEAT, vk).is_ok() {
                 ACTIVE_KEY.store(HOTKEY_TOGGLE_ID, Ordering::Release);
             } else {
@@ -362,6 +444,7 @@ unsafe extern "system" fn notch_wnd_proc(
             if old != 0 {
                 let _ = unsafe { UnregisterHotKey(hwnd, old) };
             }
+            let _ = unsafe { UnregisterHotKey(hwnd, HOTKEY_BAR_ID) };
             remove_tray_icon(hwnd);
             LRESULT(0)
         }
@@ -382,8 +465,19 @@ unsafe extern "system" fn notch_wnd_proc(
             }
             LRESULT(1)
         }
+        SHOW_BAR | OPEN_APP => {
+            set_hidden(hwnd, false);
+            if msg == OPEN_APP {
+                if let Some(st) = state_slot().lock().as_ref() {
+                    st.shared.open_companion.store(true, Ordering::SeqCst);
+                }
+            }
+            LRESULT(0)
+        }
         WM_HOTKEY => {
-            if wparam.0 as i32 == ACTIVE_KEY.load(Ordering::Acquire) {
+            if wparam.0 as i32 == HOTKEY_BAR_ID {
+                set_hidden(hwnd, !HIDDEN.load(Ordering::Acquire));
+            } else if wparam.0 as i32 == ACTIVE_KEY.load(Ordering::Acquire) {
                 toggle_mic(hwnd);
             }
             LRESULT(0)
@@ -487,6 +581,9 @@ unsafe extern "system" fn notch_wnd_proc(
 }
 
 fn keep_notch_always_on_top(hwnd: HWND, force_redraw: bool) {
+    if HIDDEN.load(Ordering::Acquire) {
+        return;
+    }
     let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(800);
     let mut needs_redraw = force_redraw;
     if let Some(st) = state_slot().lock().as_mut() {
@@ -686,6 +783,9 @@ fn finish_typing(hwnd: HWND, submit: bool) {
 }
 
 fn toggle_mic(hwnd: HWND) {
+    if HIDDEN.load(Ordering::Acquire) {
+        set_hidden(hwnd, false);
+    }
     finish_typing(hwnd, false);
     if let Some(st) = state_slot().lock().as_mut() {
         st.shared.voice.toggle_listening();
@@ -857,6 +957,22 @@ fn update_card(st: &mut NotchWindowState, live: &buadive_agent::LiveStatus) -> b
     true
 }
 
+fn glow_strength(enabled: bool, preview: bool, running: bool) -> f32 {
+    if enabled && (preview || running) {
+        1.
+    } else {
+        0.
+    }
+}
+
+#[test]
+fn glow_needs_work_or_explicit_preview() {
+    assert_eq!(glow_strength(true, false, false), 0.);
+    assert_eq!(glow_strength(true, false, true), 1.);
+    assert_eq!(glow_strength(true, true, false), 1.);
+    assert_eq!(glow_strength(false, true, true), 0.);
+}
+
 fn tick_notch_animation(hwnd: HWND, frame: &mut glow::Frame) {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     // Query the native editor without holding the state lock across Win32 messages.
@@ -895,7 +1011,7 @@ fn tick_notch_animation(hwnd: HWND, frame: &mut glow::Frame) {
             st.shared.hub.request_cancel();
         }
         let listening = st.shared.voice.is_listening();
-        let visible = update_card(st, &live);
+        let visible = !HIDDEN.load(Ordering::Acquire) && update_card(st, &live);
         let speaking = buadive_voice::duplex::speaking();
         st.busy =
             live.running || speaking || st.stop_flash_until.is_some_and(|at| at > Instant::now());
@@ -922,19 +1038,7 @@ fn tick_notch_animation(hwnd: HWND, frame: &mut glow::Frame) {
             .glow_preview_until
             .is_some_and(|end| end > Instant::now());
         let energy = st.wave.iter().copied().fold(0_f32, f32::max).clamp(0., 1.);
-        let strength = if !shared.config.read().edge_glow {
-            0.
-        } else if preview || speaking {
-            1.
-        } else if listening {
-            0.74 + 0.26 * energy
-        } else if live.running {
-            0.86
-        } else if st.typing {
-            0.60
-        } else {
-            0.
-        };
+        let strength = glow_strength(shared.config.read().edge_glow, preview, live.running);
         (
             !base_settled || visible || st.typing || listening || st.busy,
             st.scale,
@@ -951,6 +1055,9 @@ fn tick_notch_animation(hwnd: HWND, frame: &mut glow::Frame) {
 }
 
 fn render_and_present(hwnd: HWND) {
+    if HIDDEN.load(Ordering::Acquire) {
+        return;
+    }
     let mut guard = state_slot().lock();
     let Some(st) = guard.as_mut() else { return };
     let listening = st.shared.voice.is_listening();
@@ -962,13 +1069,12 @@ fn render_and_present(hwnd: HWND) {
         editing,
         st.busy,
         st.hovered_stop,
-        std::array::from_fn(|i| {
-            if listening {
-                (st.wave[i] * 36.).round() as u8
-            } else {
-                0
-            }
-        }),
+        if listening {
+            static ORIGIN: OnceLock<Instant> = OnceLock::new();
+            (ORIGIN.get_or_init(Instant::now).elapsed().as_millis() / 32) as u32
+        } else {
+            0
+        },
     );
     if st.last_frame.as_ref() == Some(&key) {
         return;
@@ -985,6 +1091,7 @@ fn render_and_present(hwnd: HWND) {
         listening,
         editing,
         st.hovered_stop,
+        key.6 as f32 * 0.032,
     ) else {
         return;
     };
@@ -1078,6 +1185,88 @@ fn paint_card(s: f32, label: &str, body: &str) -> Option<Pixmap> {
     Some(img)
 }
 
+/// A fan of warm filaments. Their shared envelope follows pitch from left to
+/// right. The slow carrier keeps a quiet open mic visually distinct from mute.
+fn paint_wave(img: &mut Pixmap, scale: f32, width: f32, bands: &[f32; 16], time: f32) {
+    use std::f32::consts::{PI, TAU};
+    use tiny_skia::{Color, GradientStop, LinearGradient, Point, SpreadMode, Stroke};
+    let length = (width - 10.).max(10.);
+    let energy = bands.iter().copied().fold(0f32, f32::max).min(1.);
+    let transform = Transform::from_scale(scale, scale);
+    let mut pen = Paint::default();
+    if let Some(shader) = LinearGradient::new(
+        Point::from_xy(44., 0.),
+        Point::from_xy(44. + length, 0.),
+        vec![
+            GradientStop::new(0., Color::from_rgba8(249, 164, 23, 245)),
+            GradientStop::new(0.33, Color::from_rgba8(247, 87, 24, 255)),
+            GradientStop::new(0.58, Color::from_rgba8(230, 56, 70, 250)),
+            GradientStop::new(0.82, Color::from_rgba8(252, 117, 13, 255)),
+            GradientStop::new(1., Color::from_rgba8(255, 183, 39, 240)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        pen.shader = shader;
+    }
+    let count = length.ceil() as usize;
+    let mut paths: [PathBuilder; 9] = std::array::from_fn(|_| PathBuilder::new());
+    for i in 0..=count {
+        let u = i as f32 / count as f32;
+        let j = u * 15.;
+        let mix = j.fract().powi(2) * (3. - 2. * j.fract());
+        let local = bands[j.floor() as usize] * (1. - mix) + bands[j.ceil() as usize] * mix;
+        let radius = (PI * u).sin().max(0.).sqrt()
+            * (3.3 + 0.9 * (2. * time).sin() + 3.4 * energy + 6. * local);
+        let phase = TAU * 2.15 * u - 2.9 * time + 0.5 * (time + TAU * u).sin();
+        for (n, path) in paths.iter_mut().enumerate() {
+            let offset = (n as f32 - 4.) * 0.25;
+            let y = 19.5
+                + radius
+                    * (0.72 * (phase + offset * 1.55).sin()
+                        + 0.28 * (TAU * 3.5 * u + time * 3.2 + offset).sin());
+            if i == 0 {
+                path.move_to(44., y);
+            } else {
+                path.line_to(44. + u * length, y);
+            }
+        }
+    }
+    for (i, path) in paths.into_iter().enumerate() {
+        if let Some(path) = path.finish() {
+            let width = if i == 0 || i == 8 {
+                1.35
+            } else if i == 4 {
+                1.0
+            } else {
+                0.42
+            };
+            img.stroke_path(
+                &path,
+                &pen,
+                &Stroke {
+                    width,
+                    ..Default::default()
+                },
+                transform,
+                None,
+            );
+        }
+    }
+}
+
+#[test]
+fn waveform_moves_at_rest_and_responds_to_pitch() {
+    let render = |bands, t| paint_bar(0.2, 1., &bands, false, true, false, false, t).unwrap();
+    assert_ne!(render([0.; 16], 0.).data(), render([0.; 16], 0.5).data());
+    let mut bass = [0.; 16];
+    bass[2] = 1.;
+    let mut treble = [0.; 16];
+    treble[13] = 1.;
+    assert_ne!(render(bass, 1.).data(), render(treble, 1.).data());
+}
+
+#[allow(clippy::too_many_arguments)]
 fn paint_bar(
     t: f32,
     s: f32,
@@ -1086,6 +1275,7 @@ fn paint_bar(
     listening: bool,
     typing: bool,
     hover: bool,
+    time: f32,
 ) -> Option<Pixmap> {
     let w = bar_width(t);
     let mut img = shell(w, IDLE_H as f32, 20., s)?;
@@ -1106,22 +1296,7 @@ fn paint_bar(
     let gold = [255, 191, 63, 255];
     let x = w - 22.;
     if listening {
-        // Interpolate the microphone levels across the available space.
-        let count = ((field_w - 8.) / 4.).max(2.) as usize;
-        for i in 0..count {
-            let f = i as f32 / (count - 1) as f32;
-            let j = f * 15.;
-            let a = wave[j.floor() as usize];
-            let b = wave[j.ceil() as usize];
-            let level = (a + (b - a) * j.fract()).clamp(0., 1.);
-            let h = 3. + level.sqrt() * 21.;
-            fill(
-                &mut img,
-                s,
-                [43. + (field_w - 9.) * f, 19.5 - h / 2., 2.6, h, 1.3],
-                [237, 107 + (f * 49.) as u8, 19, 255],
-            );
-        }
+        paint_wave(&mut img, s, field_w, wave, time);
     } else {
         fill(
             &mut img,
@@ -1404,8 +1579,23 @@ pub fn registered() -> bool {
     ACTIVE_KEY.load(Ordering::Acquire) != 0
 }
 
+fn mic_hotkey(spec: &str) -> Result<(HOT_KEY_MODIFIERS, u32)> {
+    let chord = parse_hotkey(spec)?;
+    anyhow::ensure!(
+        chord != (MOD_CONTROL | MOD_ALT, VK_SPACE.0 as u32),
+        "Ctrl+Alt+Space is reserved for the floating bar"
+    );
+    Ok(chord)
+}
+
+#[test]
+fn visibility_is_separate_from_voice() {
+    assert!(mic_hotkey("Alt + Control + Space").is_err());
+    assert!(mic_hotkey("Ctrl+Alt+Shift+Space").is_ok());
+}
+
 pub fn rebind(previous: &str, requested: &str) -> Result<()> {
-    let (mods, key) = parse_hotkey(requested)?;
+    let (mods, key) = mic_hotkey(requested)?;
     if registered() && parse_hotkey(previous).ok() == Some((mods, key)) {
         return Ok(());
     }
@@ -1452,7 +1642,7 @@ pub fn preview(path: &str) -> Result<()> {
     let levels = [
         0.1, 0.2, 0.45, 0.32, 0.9, 0.62, 0.25, 0.15, 0.72, 0.9, 0.52, 0.2, 0.16, 0.36, 0.21, 0.1,
     ];
-    let mut edit = paint_bar(1., 1.5, &levels, false, false, true, false).unwrap();
+    let mut edit = paint_bar(1., 1.5, &levels, false, false, true, false, 0.).unwrap();
     draw_text(
         &mut edit,
         inter(false).unwrap(),
@@ -1467,7 +1657,7 @@ pub fn preview(path: &str) -> Result<()> {
         (
             346,
             38,
-            paint_bar(0., 1.5, &levels, false, false, false, false),
+            paint_bar(0., 1.5, &levels, false, false, false, false, 0.),
         ),
         (22, 124, Some(edit)),
         (
@@ -1481,6 +1671,7 @@ pub fn preview(path: &str) -> Result<()> {
                 true,
                 false,
                 false,
+                1.6,
             ),
         ),
         (405, 302, paint_card(1.5, "TOOL", "Opening Calculator…")),
