@@ -1,0 +1,47 @@
+.setup{height:calc(100vh - 24px);margin:12px;border-radius:26px;overflow:auto;display:flex;position:relative;background:radial-gradient(ellipse at 15% 90%,#fff1be,transparent 53%),radial-gradient(ellipse at 90% 10%,#ffe6cf,transparent 52%),linear-gradient(135deg,#ffffff,#fffdfa);box-shadow:0 4px 12px #81441219;color:#392c21}
+.setup .handle{position:absolute;inset:0 0 auto;height:44px;-webkit-app-region:drag;z-index:2}
+.setup .handle button{margin-left:auto;width:48px;font-size:20px}
+.sheet{margin:auto;text-align:center;width:min(448px,94%);padding:36px 40px;background:#ffffffbd;border:1px solid white;border-radius:28px;box-shadow:0 18px 65px #a85d1015;animation:arrive .45s ease-out}
+.sheet.boot,.sheet.checking{background:none;border:0;box-shadow:none}
+.sheet h1{font-size:30px;letter-spacing:-1px;margin:20px 0 10px}
+.sheet .planet{width:76px;margin:12px auto 30px;animation:float 4s ease-in-out infinite}
+
+.sheet p{line-height:1.55;color:#655b50;margin:12px 0 22px}
+.sheet button{margin:8px auto 0;color:#93500c}
+.sheet .primary,.sheet .google{width:100%;background:linear-gradient(110deg,#ffe985,#ffba79);color:#492d0c;border-radius:13px;padding:13px;box-shadow:0 5px 12px #dc831523}
+.sheet .google{background:white;color:#252534}
+.sheet .google strong{color:#aa580c;font-size:19px}
+.sheet .primary:hover{background:#ffce80}
+.sheet.provider{padding:20px 34px;text-align:left}
+.provider h1{margin:8px 0;font-size:26px}
+.account{display:flex;align-items:center;overflow-wrap:anywhere;color:#646480;font-size:13px}
+.account button{margin:0 0 0 auto;white-space:nowrap}
+.provider fieldset{padding:0;border:0;margin:0;min-width:0}
+.provider label{display:block;font-weight:600;margin-top:10px;font-size:13px}
+.provider input,.provider select{display:block;margin-top:4px;border:1px solid #eee1cd;border-radius:10px;background:white;width:100%;padding:9px 12px;font-weight:400;font-size:14px}
+.provider p,.sheet small{display:block;font-size:13px;margin:10px 0 4px;line-height:1.4}
+.sheet small[role=alert]{color:#a2203e}
+.providerEdit{overflow-wrap:anywhere;text-align:left}
+.sheet kbd{display:inline-block;background:white;border:1px solid #efdec8;border-bottom-width:3px;border-radius:7px;font:600 13px "Segoe UI";padding:4px 8px;margin-bottom:6px}
+.loading{margin:22px auto;width:160px;height:4px;border-radius:8px;background:#ffffff90;overflow:hidden}
+.loading:after{content:"";display:block;background:#ffb54d;height:100%;animation:fillBar 3s ease both}
+.checking .loading:after{animation:fillBar 1s infinite alternate}
+.tick{width:102px;fill:none;stroke:#10985f;stroke-linecap:round;stroke-width:6;border-radius:50%;background:#d9ffeb;animation:bloom .65s .8s both}
+.tick circle,.tick path{stroke-dasharray:300;animation:trace .65s ease both}
+.tick path{stroke-dasharray:70;animation-delay:.55s;stroke-width:8}
+@keyframes trace{from{stroke-dashoffset:300}to{stroke-dashoffset:0}}
+.tick path{animation-name:drawTick}
+@keyframes drawTick{from{stroke-dashoffset:70}to{stroke-dashoffset:0}}
+@keyframes bloom{50%{transform:scale(1.14);box-shadow:0 0 0 16px #39e99830}}
+@keyframes arrive{from{opacity:0;transform:translateY(12px)}}
+@keyframes fillBar{from{width:0}to{width:100%}}
+@media(prefers-reduced-motion:reduce){.setup *,.loading:after{animation:none!important}}
+.verifiedKey{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#116743;margin-top:12px;animation:arrive .35s both}
+.verifiedKey svg{width:24px;height:24px;border-radius:50%;background:#d9ffeb;fill:none;stroke:#10985f;stroke-linecap:round;stroke-linejoin:round;stroke-width:2.5;animation:bloom .55s both}
+.verifiedKey path{stroke-dasharray:70;animation:drawTick .6s ease-out both}
+.provider .keyRow{display:flex;align-items:stretch;gap:9px;margin-top:5px}
+.provider .keyRow input{margin:0;flex:1;min-width:0}
+.provider .keyRow .primary{width:auto;min-width:94px;margin:0;padding:9px 14px;border-radius:10px}
+.provider [role=alert]{overflow-wrap:anywhere}
+.question textarea{width:100%;min-height:90px;resize:vertical;font:inherit;padding:14px;border:1px solid #edbe75;border-radius:12px}
+.question p{white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto}

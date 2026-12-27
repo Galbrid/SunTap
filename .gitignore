@@ -1,0 +1,17 @@
+node_modules/
+dist/
+SunTap/
+.venv/
+__pycache__/
+*.egg-info/
+*.pyc
+.env*
+google-client.json
+client_secret*.json
+runs/
+SunTap Models/
+release/
+build/
+.suntap-data/
+install.log
+launcher.previous.bak
