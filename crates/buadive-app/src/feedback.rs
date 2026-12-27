@@ -132,6 +132,31 @@ fn audio_protocol_handles_binary_and_truncated_samples() {
     assert!(response(&mut &b"ready 24000 4\nxx"[..]).is_none());
 }
 
+fn wait_for_mic(valid: &impl Fn() -> bool) -> Result<duplex::Lease> {
+    let start = Instant::now();
+    loop {
+        ensure!(valid(), "Reply superseded");
+        if let Some(lease) = duplex::playback() {
+            return Ok(lease);
+        }
+        ensure!(start.elapsed() < Duration::from_secs(32), "Microphone stayed busy");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn reply_waits_for_capture_and_respects_stop() {
+    let mic = duplex::capture().unwrap();
+    assert!(wait_for_mic(&|| false).is_err());
+    let release = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(65));
+        drop(mic);
+    });
+    let _speaker = wait_for_mic(&|| true).unwrap();
+    release.join().unwrap();
+    assert!(duplex::speaking());
+}
+
 struct Worker {
     child: Child,
     responses: mpsc::Receiver<Response>,
@@ -186,10 +211,9 @@ impl Worker {
                 anyhow::bail!("Expected a speech reference")
             };
             if lease.is_none() {
-                lease = duplex::playback();
-                if lease.is_none() {
-                    return self.send("skip");
-                }
+                // A fast answer can arrive before the last microphone frame.
+                // Keep the synthesized audio queued until capture releases it.
+                lease = Some(wait_for_mic(&valid)?);
                 crate::notch::wake();
             }
             duplex::set_reference(rate, &pcm);
@@ -329,17 +353,21 @@ fn run(agent: &AgentHarness, dir: &std::path::Path) {
                 && profile().read().speak
                 && agent.live_status.read().output_updated_at == Some(at)
         };
-        if worker.is_none() {
-            worker = Worker::launch(dir).ok();
-        }
-        if let Some(w) = worker.as_mut() {
-            if let Err(e) = w.speak(&chunks, valid) {
-                // Dropping the process interrupts synchronous playback and resets the pipe.
-                worker = None;
-                if valid() && !e.to_string().contains("interrupt") {
-                    tracing::warn!("Local speech unavailable: {e}");
-                }
+        for attempt in 0..2 {
+            if !valid() { break; }
+            let result = (|| -> Result<()> {
+                if worker.is_none() { worker = Some(Worker::launch(dir)?); }
+                worker.as_mut().unwrap().speak(&chunks, valid)
+            })();
+            let Err(e) = result else { break };
+            worker = None;
+            if !valid() || e.to_string().contains("interrupt") { break; }
+            tracing::warn!("Local speech unavailable: {e}");
+            if attempt == 0 && e.to_string().contains("Voice worker unavailable") {
+                continue;
             }
+            agent.set_status_text("Voice playback failed. Check Windows audio output and Spoken replies.");
+            break;
         }
     }
 }

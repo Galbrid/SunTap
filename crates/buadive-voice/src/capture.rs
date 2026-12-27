@@ -498,7 +498,7 @@ fn run_continuous_listening(
                 if echo {
                     pre_speech.clear();
                 }
-                if !overlap.confirmed(voiced && !echo) {
+                if !overlap.confirmed(voiced && !echo && rms > 0.006) {
                     if !echo {
                         if pre_speech.len() >= 8 { pre_speech.pop_front(); }
                         pre_speech.push_back(frame);
