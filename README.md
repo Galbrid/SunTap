@@ -1,26 +1,83 @@
-# SunTap for Windows
+# SunTap Beta
 
-This folder stands alone. Copy the entire folder to a writable location before installing. The React/Electron app uses the MIT-licensed Python engine in src/suntap. Keep LICENSE with the project. No parent checkout, parent .env or separate engine installation is needed.
+SunTap Beta is a Windows x64 desktop assistant. Give it a task by voice or text, follow its actions in Activity, and press Esc to stop the current task.
 
-## First launch
+This Windows version is based on [BUA Dive by Ali Sharjeel](https://github.com/AliSharjeell/BUADive/tree/0d326406791dd83184c20e9ee8b09ca68a640bee). The [upstream README](https://github.com/AliSharjeell/BUADive/blob/0d326406791dd83184c20e9ee8b09ca68a640bee/README.md) documents the original architecture and benchmarks. The workspace declares MIT and retains its original author. The SunTap mark comes from the existing SunTap project. Inter font terms are in [assets/fonts/Inter-LICENSE.txt](assets/fonts/Inter-LICENSE.txt).
 
-1. Install Node.js 22 or 24 with npm and Python 3.13 with the Windows py launcher. Check that py -3 --version selects Python 3.11 or newer.
-2. Google login is planned for a future release. No OAuth file is required for this demo.
-3. Double-click SunTap.exe. Keep it beside install.ps1. The launcher records setup errors in install.log. It runs install.ps1 on first use, downloads dependencies and builds release/SunTap.exe. Internet access is required for installation and Google sign-in. Keep release inside this folder. Run install.ps1 again after an interrupted installation. For development, npm start rebuilds and opens Electron after installation.
-4. Use a sample email to log in or try the three-step registration form. Choose Google Gemini, OpenAI, Anthropic, OpenRouter or local Ollama. Enter a vision model ID available to your account. For Ollama, start the server and install the specified vision model locally. The default port is 11434.
-5. Enter an optional expiry date. The date is the first blocked day in local time. SunTap checks at startup and every 30 seconds while running. Reminders start three calendar days before expiry. Select the model in Preferences to replace the key, switch providers or sign out.
+## Start here
 
-## Controls
+1. Run `SunTap-Beta-Setup.exe` to install it for your Windows account, or run `suntapbeta.exe` directly. The installer and the portable app use the same executable under different filenames.
+2. Open **Settings → Models**. Choose a provider on the left and a model on the right. Click the model name in the top navigation to return here from any page. The original default is Antigravity with Gemini Helium at low effort. You can also choose Codex or another supported provider. Use Refresh models to see the available choices.
+3. Let the automatic requirements check finish. A first install needs internet access for local recognition. Setup can continue after the recognizer starts. The microphone stays off unless you enable it.
+4. Toggle listening with **Ctrl+Alt+Shift+Space**. Change it in Settings → Controls. Press **Esc** to cancel a task. Exit other desktop agents before issuing commands to avoid competing for input and the same overlay position.
 
-- Ctrl + Shift + Space switches between the floating bar and workspace while SunTap is open. If unavailable, use Floating bar in the sidebar and click the planet to return.
-- Enter runs live without confirmation. Select Preview only in the workspace to review proposed steps first. Press Esc twice or click Stop to interrupt.
-- Live and preview requests send screen captures to the selected provider. Google voice can send reply text to Google when using Gemini. Other providers use Windows speech.
+Speech recognition runs locally. Planning can send text, screen context and screenshots to your selected AI provider. Even direct launches can require a provider readiness check. The provider may charge for usage. Signing out of a default provider account can sign other applications out of the same CLI.
 
-## Data and testing
+## Home and Activity
 
-Demo login accepts any valid email. Name, role and hobbies are temporary. The encrypted local profile stores the demo email and provider settings. Signing out clears the profile. History in runs, task data in .suntap-data and output in SunTap Models remain on this PC and are shared across sign-ins under the same installation.
+Home shows the date and greets you by your preferred name. A quick start fills in the command field. Typed and pasted text stays in the field until you press **Enter** or click **Run**, even during a running task. Activity shows the latest task, with the most recent steps first. Open Details to inspect technical events or copy an individual step.
 
-SunTap checks the provider with a generated blue image during setup and on each launch. A nonempty streamed reply passes the check. Cloud requests can incur charges. Expiry is user-supplied. A provider can revoke a key sooner.
+## Using the floating bar
 
-Run npm test for credential, expiry, routing and simulated desktop gate tests. Run ./build.ps1 after editing the installed app. For manual verification, launch SunTap.exe, try the registration and demo login flows, test an invalid key, connect a working model, try the shortcut, restart and verify that the saved connection is checked before the workspace opens.
+- Click the SunTap logo to bring the main window back, including when minimized.
+- Click the short text field. It expands on the first character or paste. **Enter** sends the task and collapses the field. **Esc** closes the editor and keeps the draft.
+- Click the microphone on the right to listen. The field becomes a live waveform. Click the keyboard icon to stop listening and resume typing.
+- The square stops the task, mutes the mic and dismisses the reply. The temporary cards near the lower right let clicks pass through. Check Activity for the current task's full details.
 
+## Profile and preferences
+
+Open **Getting started** to review the four setup steps. Enter any profile fields you want to keep. Type eight digits for the date of birth. SunTap inserts the separators in DD/MM/YYYY order. The profile is stored as plain text in `%APPDATA%\SunTapBeta\preferences.json`. The preferred name is the only profile field added to prompts. The model can use it when addressing you. Use **Memory → Edit profile** to change or clear the fields.
+
+Each new desktop command starts a fresh task. Ongoing tasks still accept corrections. SunTap no longer appends completed requests and replies to the session log or injects old conversations. Existing Markdown notes, past logs, recent app and tab data, and the latest diagnostic trace are separate and remain on disk.
+
+- Say “Remember that I prefer jazz” or “Forget that I prefer jazz”. Up to six preferences of 120 characters each can be included in model requests. You can also remove them in Memory.
+- Use Memory to add a preference directly or say “I prefer shorter replies” or “From now on, use metric units”. A one-time action does not create a background routine.
+- Under **Settings → Voice → Spoken replies**, choose whether to hear the published answer. Kokoro runs locally and stays silent during planning. Replies can include personal information, so turn this off when others can hear your speakers. SunTap skips code blocks and some likely secrets. Microphone recognition pauses during playback. Press Esc to interrupt speech.
+
+## What is separate## What is separate
+
+| Item | Location |
+| --- | --- |
+| Application | `%LOCALAPPDATA%\Programs\SunTap Beta\suntapbeta.exe` |
+| Start menu | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\SunTap Beta.lnk` |
+| Configuration, named accounts, memory and traces | `%APPDATA%\SunTapBeta` |
+| Speech libraries and model | `%LOCALAPPDATA%\SunTapBeta\voice-0.6` |
+
+Updates are manual. This build never installs the original BUA Dive release over itself. SunTap Beta uses its own data folders, while default CLI accounts belong to the provider and may be shared. The app stores API keys in its local configuration. Keep this folder private.
+
+## Local narration pack
+
+The local installer contains the Kokoro English model, its speaker data, tokenizer, phonemizer data and the Windows Sherpa ONNX 1.12.40 runtime. It extracts them to a versioned directory under %LOCALAPPDATA%\SunTapBeta. A separate process keeps its libraries isolated from speech recognition. Run `suntapbeta.exe test-tts --out sample.wav --text "Your next meeting starts at noon."` to render a short offline sample without playing audio.
+
+For a fresh build, use a Visual Studio x64 developer shell with 64-bit Python 3.12 and pip. The packaging script downloads Sherpa ONNX 1.12.40 and checks the Kokoro archive against its pinned SHA-256 digest before extracting it into target/voice-source. For an offline build, set SUNTAP_VOICE_SOURCE to an existing folder containing .suntap-data/kokoro-int8-en-v0_19 and .venv/Lib/site-packages/sherpa_onnx with its headers, runtime libraries and package metadata.
+
+## Build and check
+
+Use an x64 Visual Studio developer shell with the Windows SDK and Rust installed. The repository includes a Rust toolchain pin. The first build fetches the exact Rune revision in `Cargo.lock`.
+
+```powershell
+python scripts/pack-voice.py
+cargo build --locked --bin suntapbeta
+cargo test --locked --workspace
+.\target\debug\suntapbeta.exe --version
+.\target\debug\suntapbeta.exe snap --tab welcome --out target\welcome.png
+.\target\debug\suntapbeta.exe test-stt
+.\scripts\package.ps1
+```
+
+The packaging script writes `target\release\SunTap-Beta-Setup.exe`. For a voice test without a microphone or desktop command, run `test-stt --wav sample.wav` with a 16-bit PCM WAV. For a local test window, run `test-suite --mode native`. This briefly takes focus and may move the pointer. The other test-suite modes can call a provider or operate desktop apps.
+
+## Where to make changes
+
+The library names retain the upstream `buadive-*` prefix so later source comparisons remain simple.
+
+| Area | Starting point |
+| --- | --- |
+| Welcome screen, settings and timeline | [companion.rs](crates/buadive-app/src/companion.rs) |
+| Notch, tray, global shortcut | [notch.rs](crates/buadive-app/src/notch.rs) |
+| Spoken replies | [feedback.rs](crates/buadive-app/src/feedback.rs) |
+| Speech recognition and partial commands | [voice](crates/buadive-voice/src) |
+| Task planning and execution | [harness.rs](crates/buadive-agent/src/harness.rs) and [executor.rs](crates/buadive-agent/src/executor.rs) |
+| Model connections | [providers](crates/buadive-providers/src) |
+| Self-window filtering and UI Automation | [engine.rs](crates/buadive-uia/src/engine.rs) |
+| Profile defaults | [config.rs](crates/buadive-core/src/config.rs) |

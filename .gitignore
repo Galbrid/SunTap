@@ -1,17 +1,9 @@
-node_modules/
-dist/
-SunTap/
-.venv/
-__pycache__/
-*.egg-info/
-*.pyc
-.env*
-google-client.json
-client_secret*.json
-runs/
-SunTap Models/
-release/
-build/
-.suntap-data/
-install.log
-launcher.previous.bak
+/target
+**/*.rs.bk
+*.pdb
+*.log
+.DS_Store
+Thumbs.db
+.env
+config.local.json
+artifacts/
