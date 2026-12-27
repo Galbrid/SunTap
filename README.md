@@ -89,3 +89,12 @@ The library names retain the upstream `buadive-*` prefix so later source compari
 | Model connections | [providers](crates/buadive-providers/src) |
 | Self-window filtering and UI Automation | [engine.rs](crates/buadive-uia/src/engine.rs) |
 | Profile defaults | [config.rs](crates/buadive-core/src/config.rs) |
+
+## Optional BLA release audit
+
+Use Node.js 24 and run these commands from the repository root after building the Windows installer.
+
+    npm ci --prefix tools/bla --ignore-scripts --no-audit --no-fund
+    node tools/bla/audit.mjs artifacts/SunTap-Beta-Setup.exe
+
+The audit checks the native Windows PE format, file length and SHA-256 against the report and checks the file hash again after scanning. Keep tools/bla/report.json private. Move it before repeating the audit because the script refuses to overwrite it. BLA is a development tool only. It does not ship with SunTap or modify the installer. A successful audit confirms the file identity and report format, without certifying security.
